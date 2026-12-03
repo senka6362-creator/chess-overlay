@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="app_name">Chess Overlay</string>
+    <string name="overlay_notif_title">Chess Overlay активен</string>
+    <string name="overlay_notif_text">Анализ доски и подсказки ходов в фоне</string>
+</resources>
