@@ -1,0 +1,72 @@
+name: Build Chess Overlay APK
+
+on:
+  push:
+    branches: [ "**" ]
+  workflow_dispatch:
+
+jobs:
+  build:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout code
+        uses: actions/checkout@v4
+
+      - name: Setup JDK 17
+        uses: actions/setup-java@v4
+        with:
+          distribution: temurin
+          java-version: "17"
+
+      - name: Setup Android SDK
+        uses: android-actions/setup-android@v3
+
+      - name: Install platform and build-tools
+        run: |
+          yes | sdkmanager --licenses >/dev/null
+          sdkmanager "platforms;android-34" "build-tools;34.0.0"
+
+      - name: Build APK
+        run: |
+          set -e
+          ANDROID_JAR="$ANDROID_HOME/platforms/android-34/android.jar"
+          BUILD_TOOLS="$ANDROID_HOME/build-tools/34.0.0"
+
+          mkdir -p build/gen build/obj build/dex
+          "$BUILD_TOOLS/aapt2" compile --dir res -o build/res.zip
+          "$BUILD_TOOLS/aapt2" link \
+            -o build/unsigned.apk \
+            -I "$ANDROID_JAR" \
+            --manifest AndroidManifest.xml \
+            --java build/gen \
+            build/res.zip
+
+          javac -source 1.8 -target 1.8 -encoding UTF-8 \
+            -cp "$ANDROID_JAR" \
+            -d build/obj \
+            $(find src build/gen -name "*.java")
+
+          "$BUILD_TOOLS/d8" --output build/dex $(find build/obj -name "*.class")
+          cp build/unsigned.apk build/for-signing.apk
+          (cd build/dex && zip -q ../for-signing.apk classes.dex)
+
+          keytool -genkeypair -v \
+            -keystore build/debug.keystore \
+            -alias androiddebugkey \
+            -keyalg RSA -keysize 2048 \
+            -validity 10000 \
+            -storepass android -keypass android \
+            -dname "CN=Android Debug,O=Android,C=US"
+
+          "$BUILD_TOOLS/apksigner" sign \
+            --ks build/debug.keystore \
+            --ks-key-pass pass:android \
+            --ks-pass pass:android \
+            --out chess-overlay.apk \
+            build/for-signing.apk
+
+      - name: Upload APK artifact
+        uses: actions/upload-artifact@v4
+        with:
+          name: chess-overlay-apk
+          path: chess-overlay.apk
