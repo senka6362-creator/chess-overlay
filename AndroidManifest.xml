@@ -1,111 +1,33 @@
-package com.chess.overlay
+<?xml version="1.0" encoding="utf-8"?>
+<manifest xmlns:android="http://schemas.android.com/apk/res/android"
+    package="com.chess.overlay">
 
-import android.content.Context
-import android.media.AudioManager
-import android.media.ToneGenerator
-import android.os.Handler
-import android.os.Looper
+    <uses-permission android:name="android.permission.SYSTEM_ALERT_WINDOW" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MEDIA_PROJECTION" />
 
-object AppPrefs {
-    private const val PREFS_NAME = "chess_overlay_prefs"
+    <application
+        android:allowBackup="true"
+        android:label="@string/app_name"
+        android:theme="@android:style/Theme.DeviceDefault.NoActionBar">
 
-    const val KEY_ATK_COLOR = "atk_color"
-    const val KEY_DEF_COLOR = "def_color"
-    const val KEY_BRILL_COLOR = "brill_color"
+        <activity
+            android:name=".MainActivity"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity>
 
-    const val KEY_SOUND_ON = "sound_on"
-    const val KEY_SOUND_OFF = "sound_off"
-    const val KEY_SOUND_BOARD = "sound_board"
+        <activity
+            android:name=".SettingsActivity"
+            android:exported="false" />
 
-    const val DEFAULT_ATK = "#EF4444"
-    const val DEFAULT_DEF = "#3B82F6"
-    const val DEFAULT_BRILL = "#22D3EE"
-
-    val COLOR_PRESETS = listOf(
-        "Красный" to "#EF4444",
-        "Синий" to "#3B82F6",
-        "Бирюзовый" to "#22D3EE",
-        "Зелёный" to "#22C55E",
-        "Жёлтый" to "#FACC15",
-        "Фиолетовый" to "#A855F7",
-        "Оранжевый" to "#F97316",
-        "Белый" to "#FFFFFF"
-    )
-
-    private fun prefs(context: Context) =
-        context.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE)
-
-    fun getAtkColor(context: Context): String =
-        prefs(context).getString(KEY_ATK_COLOR, DEFAULT_ATK) ?: DEFAULT_ATK
-
-    fun setAtkColor(context: Context, hex: String) {
-        prefs(context).edit().putString(KEY_ATK_COLOR, hex).apply()
-    }
-
-    fun getDefColor(context: Context): String =
-        prefs(context).getString(KEY_DEF_COLOR, DEFAULT_DEF) ?: DEFAULT_DEF
-
-    fun setDefColor(context: Context, hex: String) {
-        prefs(context).edit().putString(KEY_DEF_COLOR, hex).apply()
-    }
-
-    fun getBrillColor(context: Context): String =
-        prefs(context).getString(KEY_BRILL_COLOR, DEFAULT_BRILL) ?: DEFAULT_BRILL
-
-    fun setBrillColor(context: Context, hex: String) {
-        prefs(context).edit().putString(KEY_BRILL_COLOR, hex).apply()
-    }
-
-    fun isSoundOnEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SOUND_ON, true)
-
-    fun setSoundOnEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SOUND_ON, enabled).apply()
-    }
-
-    fun isSoundOffEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SOUND_OFF, true)
-
-    fun setSoundOffEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SOUND_OFF, enabled).apply()
-    }
-
-    fun isSoundBoardEnabled(context: Context): Boolean =
-        prefs(context).getBoolean(KEY_SOUND_BOARD, true)
-
-    fun setSoundBoardEnabled(context: Context, enabled: Boolean) {
-        prefs(context).edit().putBoolean(KEY_SOUND_BOARD, enabled).apply()
-    }
-
-    fun playActivateSound(context: Context) {
-        if (!isSoundOnEnabled(context)) return
-        playTone(ToneGenerator.TONE_PROP_ACK, 140)
-    }
-
-    fun playDeactivateSound(context: Context) {
-        if (!isSoundOffEnabled(context)) return
-        playTone(ToneGenerator.TONE_PROP_NACK, 160)
-    }
-
-    fun playBoardFoundSound(context: Context) {
-        if (!isSoundBoardEnabled(context)) return
-        playTone(ToneGenerator.TONE_PROP_BEEP, 120)
-    }
-
-    private fun playTone(toneType: Int, durationMs: Int) {
-        Handler(Looper.getMainLooper()).post {
-            try {
-                val tg = ToneGenerator(AudioManager.STREAM_NOTIFICATION, 85)
-                tg.startTone(toneType, durationMs)
-                Handler(Looper.getMainLooper()).postDelayed({
-                    try {
-                        tg.release()
-                    } catch (_: Throwable) {
-                    }
-                }, (durationMs + 80).toLong())
-            } catch (_: Throwable) {
-            }
-        }
-    }
-}
-
+        <service
+            android:name=".OverlayService"
+            android:enabled="true"
+            android:exported="false"
+            android:foregroundServiceType="mediaProjection" />
+    </application>
+</manifest>
