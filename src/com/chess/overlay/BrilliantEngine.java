@@ -56,7 +56,7 @@ public class BrilliantEngine {
             return lastAnalysis;
         }
 
-        List<MoveHint> candidates = generateRealisticMoves(grid);
+        List<MoveHint> candidates = generateMoves(grid);
         if (candidates.isEmpty()) {
             lastGridKey = key;
             lastAnalysis = new Analysis(null, null, null);
@@ -65,7 +65,7 @@ public class BrilliantEngine {
 
         List<MoveHint> scored = new ArrayList<>();
         for (MoveHint mv : candidates) {
-            scored.add(new MoveHint(mv.from, mv.to, "BEST", scoreMove(grid, mv)));
+            scored.add(new MoveHint(mv.from, mv.to, "BEST", evaluateMove(grid, mv)));
         }
 
         Collections.sort(scored, new Comparator<MoveHint>() {
@@ -111,18 +111,18 @@ public class BrilliantEngine {
                     sampleLum(bmp, x0 + cellW * 0.90f, y0 + cellH * 0.90f)
                 ) * 0.25f;
 
-                float midLum = sampleBoxLum(bmp, x0 + cellW * 0.32f, y0 + cellH * 0.30f, cellW * 0.36f, cellH * 0.36f);
-                float baseLum = sampleBoxLum(bmp, x0 + cellW * 0.34f, y0 + cellH * 0.66f, cellW * 0.32f, cellH * 0.22f);
+                float midLum = sampleBoxLum(bmp, x0 + cellW * 0.30f, y0 + cellH * 0.28f, cellW * 0.40f, cellH * 0.40f);
+                float baseLum = sampleBoxLum(bmp, x0 + cellW * 0.32f, y0 + cellH * 0.65f, cellW * 0.36f, cellH * 0.24f);
 
                 float peakDelta = Math.max(Math.abs(midLum - cornerAvg), Math.abs(baseLum - cornerAvg));
-                if (peakDelta < 34f) {
+                if (peakDelta < 36f) {
                     continue;
                 }
 
                 float strongLum = (Math.abs(midLum - cornerAvg) >= Math.abs(baseLum - cornerAvg)) ? midLum : baseLum;
-                if (strongLum > cornerAvg + 20f) {
+                if (strongLum > cornerAvg + 22f) {
                     grid[r][c] = 'W';
-                } else if (strongLum < cornerAvg - 20f) {
+                } else if (strongLum < cornerAvg - 22f) {
                     grid[r][c] = 'B';
                 }
             }
@@ -130,11 +130,16 @@ public class BrilliantEngine {
         return grid;
     }
 
-    private List<MoveHint> generateRealisticMoves(char[][] grid) {
+    private List<MoveHint> generateMoves(char[][] grid) {
         List<MoveHint> moves = new ArrayList<>();
         int[][] knightJumps = {
             {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
             {1, -2}, {1, 2}, {2, -1}, {2, 1}
+        };
+        int[][] kingSteps = {
+            {-1, -1}, {-1, 0}, {-1, 1},
+            {0, -1},           {0, 1},
+            {1, -1},  {1, 0},  {1, 1}
         };
         int[][] diagDirs = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
         int[][] orthDirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
@@ -143,7 +148,7 @@ public class BrilliantEngine {
             for (int c = 0; c < 8; c++) {
                 if (grid[r][c] != 'W') continue;
 
-                // Пешка снизу вверх
+                // Пешка
                 if (r > 0 && grid[r - 1][c] == '.') {
                     moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, c), "CANDIDATE", 0));
                     if (r == 6 && grid[r - 2][c] == '.') {
@@ -161,25 +166,33 @@ public class BrilliantEngine {
                 for (int[] j : knightJumps) {
                     int nr = r + j[0];
                     int nc = c + j[1];
-                    if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && grid[nr][nc] != 'W') {
+                    if (inBounds(nr, nc) && grid[nr][nc] != 'W') {
                         moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, nc), "CANDIDATE", 0));
                     }
                 }
 
-                // Для дальних фигур берем только первый шаг или взятие, чтобы не рисовать линии через всю доску впустую
-                addShortOrCaptureRays(grid, moves, r, c, diagDirs);
-                addShortOrCaptureRays(grid, moves, r, c, orthDirs);
+                // Король
+                for (int[] s : kingSteps) {
+                    int nr = r + s[0];
+                    int nc = c + s[1];
+                    if (inBounds(nr, nc) && grid[nr][nc] != 'W') {
+                        moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, nc), "CANDIDATE", 0));
+                    }
+                }
+
+                // Линии и диагонали
+                addRayMoves(grid, moves, r, c, diagDirs);
+                addRayMoves(grid, moves, r, c, orthDirs);
             }
         }
         return moves;
     }
 
-    private void addShortOrCaptureRays(char[][] grid, List<MoveHint> moves, int r, int c, int[][] dirs) {
+    private void addRayMoves(char[][] grid, List<MoveHint> moves, int r, int c, int[][] dirs) {
         for (int[] d : dirs) {
             int nr = r + d[0];
             int nc = c + d[1];
-            int steps = 0;
-            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && steps < 2) {
+            while (inBounds(nr, nc)) {
                 char target = grid[nr][nc];
                 if (target == '.') {
                     moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, nc), "CANDIDATE", 0));
@@ -191,23 +204,101 @@ public class BrilliantEngine {
                 }
                 nr += d[0];
                 nc += d[1];
-                steps++;
             }
         }
     }
 
-    private int scoreMove(char[][] grid, MoveHint mv) {
+    private int evaluateMove(char[][] grid, MoveHint mv) {
+        char[][] next = cloneGrid(grid);
+        char moving = next[mv.from.r][mv.from.c];
+        char captured = next[mv.to.r][mv.to.c];
+
+        next[mv.from.r][mv.from.c] = '.';
+        next[mv.to.r][mv.to.c] = moving;
+
         int score = 0;
-        if (grid[mv.to.r][mv.to.c] == 'B') {
-            score += 300;
+
+        // Взятие фигуры противника
+        if (captured == 'B') {
+            score += 340;
+        }
+
+        // Развитие с задних рядов и контроль центра
+        if (mv.from.r >= 6 && mv.to.r <= 5) {
+            score += 85;
         }
         if (mv.from.r == 6 && mv.to.r == 4 && (mv.to.c == 3 || mv.to.c == 4)) {
-            score += 120;
+            score += 130;
         }
-        double centerDist = Math.abs(mv.to.r - 3.5) + Math.abs(mv.to.c - 3.5);
-        score += (int) ((7.0 - centerDist) * 22);
-        score += (7 - mv.to.r) * 14;
+        if ((mv.to.r == 3 || mv.to.r == 4) && (mv.to.c == 3 || mv.to.c == 4)) {
+            score += 75;
+        } else if (mv.to.r >= 2 && mv.to.r <= 5 && mv.to.c >= 2 && mv.to.c <= 5) {
+            score += 35;
+        }
+
+        // Штраф за подставление фигуры под удар вражеской пешки или фигуры рядом
+        if (isAttackedByEnemy(next, mv.to.r, mv.to.c)) {
+            score -= (captured == 'B') ? 160 : 280;
+        }
+
+        // Штраф, если оставили свою фигуру на старом месте под прямой атакой
+        if (isAttackedByEnemy(next, mv.from.r, mv.from.c)) {
+            score -= 60;
+        }
+
+        // Не тянем короля в центр в начале/середине игры
+        if (mv.from.r == 7 && mv.from.c == 4 && (mv.to.r < 6 || (mv.to.c >= 3 && mv.to.c <= 5))) {
+            score -= 140;
+        }
+
         return score;
+    }
+
+    private boolean isAttackedByEnemy(char[][] grid, int r, int c) {
+        // Вражеская пешка бьёт сверху вниз по диагоналям (r + 1, c - 1) и (r + 1, c + 1)
+        if (inBounds(r + 1, c - 1) && grid[r + 1][c - 1] == 'B') return true;
+        if (inBounds(r + 1, c + 1) && grid[r + 1][c + 1] == 'B') return true;
+
+        // Конь противника
+        int[][] knightJumps = {
+            {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
+            {1, -2}, {1, 2}, {2, -1}, {2, 1}
+        };
+        for (int[] j : knightJumps) {
+            int nr = r + j[0];
+            int nc = c + j[1];
+            if (inBounds(nr, nc) && grid[nr][nc] == 'B') return true;
+        }
+
+        // Прямые линии и диагонали с фигурой противника
+        int[][] allDirs = {
+            {-1, 0}, {1, 0}, {0, -1}, {0, 1},
+            {-1, -1}, {-1, 1}, {1, -1}, {1, 1}
+        };
+        for (int[] d : allDirs) {
+            int nr = r + d[0];
+            int nc = c + d[1];
+            while (inBounds(nr, nc)) {
+                char ch = grid[nr][nc];
+                if (ch == 'B') return true;
+                if (ch != '.') break;
+                nr += d[0];
+                nc += d[1];
+            }
+        }
+        return false;
+    }
+
+    private char[][] cloneGrid(char[][] src) {
+        char[][] copy = new char[8][8];
+        for (int r = 0; r < 8; r++) {
+            System.arraycopy(src[r], 0, copy[r], 0, 8);
+        }
+        return copy;
+    }
+
+    private boolean inBounds(int r, int c) {
+        return r >= 0 && r < 8 && c >= 0 && c < 8;
     }
 
     private float sampleBoxLum(Bitmap bmp, float x0, float y0, float w, float h) {
