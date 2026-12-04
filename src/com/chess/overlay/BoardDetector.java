@@ -19,90 +19,151 @@ public class BoardDetector {
     }
 
     private boolean wasFoundLastFrame = false;
+    private RectF cachedRect = null;
+    private int framesSinceFullScan = 0;
 
     public Result detectBoard(Bitmap frame) {
         int w = frame.getWidth();
         int h = frame.getHeight();
-        if (w < 160 || h < 160) {
+        if (w < 120 || h < 120) {
+            cachedRect = null;
             return updateState(false, null);
         }
 
-        int step = Math.max(4, Math.min(w, h) / 140);
-        int minSize = (int) (Math.min(w, h) * 0.35f);
-        int maxSize = (int) (Math.min(w, h) * 0.96f);
+        if (cachedRect != null && framesSinceFullScan < 10) {
+            framesSinceFullScan++;
+            float cell = cachedRect.width() / 8f;
+            if (cell >= 10f && scoreGrid8x8(frame, cachedRect.left, cachedRect.top, cell) >= 0.58f) {
+                return updateState(true, new RectF(cachedRect));
+            }
+        }
 
-        RectF bestRect = null;
+        framesSinceFullScan = 0;
+
+        int targetShort = 360;
+        float scale = Math.min(1f, (float) targetShort / (float) Math.min(w, h));
+        int sw = Math.max(120, Math.round(w * scale));
+        int sh = Math.max(120, Math.round(h * scale));
+
+        Bitmap small = (scale < 0.99f)
+            ? Bitmap.createScaledBitmap(frame, sw, sh, false)
+            : frame;
+
+        RectF bestSmall = null;
         float bestScore = 0f;
 
-        for (int size = minSize; size <= maxSize; size += step * 3) {
-            float cell = size / 8f;
-            if (cell < 14f) continue;
+        int minSize = (int) (Math.min(sw, sh) * 0.36f);
+        int maxSize = (int) (Math.min(sw, sh) * 0.96f);
+        int sizeStep = Math.max(8, (maxSize - minSize) / 10);
+        int posStep = Math.max(6, Math.min(sw, sh) / 28);
 
-            for (int top = 0; top <= h - size; top += step * 2) {
-                for (int left = 0; left <= w - size; left += step * 2) {
-                    float score = scoreGrid8x8(frame, left, top, cell);
+        for (int size = minSize; size <= maxSize; size += sizeStep) {
+            float cell = size / 8f;
+            if (cell < 9f) continue;
+
+            for (int top = 0; top <= sh - size; top += posStep) {
+                for (int left = 0; left <= sw - size; left += posStep) {
+                    float score = scoreGridFast(small, left, top, cell);
                     if (score > bestScore) {
                         bestScore = score;
-                        bestRect = new RectF(left, top, left + size, top + size);
+                        bestSmall = new RectF(left, top, left + size, top + size);
                     }
                 }
             }
         }
 
-        boolean isBoard = bestRect != null && bestScore >= 0.62f;
-        return updateState(isBoard, isBoard ? bestRect : null);
+        if (small != frame) {
+            small.recycle();
+        }
+
+        boolean isBoard = bestSmall != null && bestScore >= 0.60f;
+        if (!isBoard) {
+            cachedRect = null;
+            return updateState(false, null);
+        }
+
+        float invScale = 1f / scale;
+        RectF fullRect = new RectF(
+            bestSmall.left * invScale,
+            bestSmall.top * invScale,
+            bestSmall.right * invScale,
+            bestSmall.bottom * invScale
+        );
+        cachedRect = new RectF(fullRect);
+        return updateState(true, fullRect);
+    }
+
+    private float scoreGridFast(Bitmap bmp, float left, float top, float cell) {
+        int alt = 0;
+        int pairs = 0;
+        float contrast = 0f;
+
+        for (int r = 0; r < 8; r += 2) {
+            for (int c = 0; c < 8; c += 2) {
+                float a = lumCenter(bmp, left + c * cell, top + r * cell, cell);
+                if (c + 1 < 8) {
+                    float b = lumCenter(bmp, left + (c + 1) * cell, top + r * cell, cell);
+                    pairs++;
+                    float d = Math.abs(a - b);
+                    if (d > 16f) {
+                        alt++;
+                        contrast += Math.min(d / 80f, 1.5f);
+                    }
+                }
+                if (r + 1 < 8) {
+                    float e = lumCenter(bmp, left + c * cell, top + (r + 1) * cell, cell);
+                    pairs++;
+                    float d = Math.abs(a - e);
+                    if (d > 16f) {
+                        alt++;
+                        contrast += Math.min(d / 80f, 1.5f);
+                    }
+                }
+            }
+        }
+
+        if (pairs == 0) return 0f;
+        return ((float) alt / (float) pairs) * 0.72f + Math.min(contrast / (float) pairs, 1f) * 0.28f;
     }
 
     private float scoreGrid8x8(Bitmap bmp, float left, float top, float cell) {
-        int alternatingPairs = 0;
-        int totalPairs = 0;
-        float contrastSum = 0f;
+        int alt = 0;
+        int pairs = 0;
+        float contrast = 0f;
 
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
-                float lumA = sampleCellLuminance(bmp, left + c * cell, top + r * cell, cell);
+                float a = lumCenter(bmp, left + c * cell, top + r * cell, cell);
                 if (c < 7) {
-                    float lumB = sampleCellLuminance(bmp, left + (c + 1) * cell, top + r * cell, cell);
-                    totalPairs++;
-                    float diff = Math.abs(lumA - lumB);
-                    if (diff > 18f) {
-                        alternatingPairs++;
-                        contrastSum += Math.min(diff / 90f, 1.5f);
+                    float b = lumCenter(bmp, left + (c + 1) * cell, top + r * cell, cell);
+                    pairs++;
+                    float d = Math.abs(a - b);
+                    if (d > 16f) {
+                        alt++;
+                        contrast += Math.min(d / 80f, 1.5f);
                     }
                 }
                 if (r < 7) {
-                    float lumC = sampleCellLuminance(bmp, left + c * cell, top + (r + 1) * cell, cell);
-                    totalPairs++;
-                    float diff = Math.abs(lumA - lumC);
-                    if (diff > 18f) {
-                        alternatingPairs++;
-                        contrastSum += Math.min(diff / 90f, 1.5f);
+                    float e = lumCenter(bmp, left + c * cell, top + (r + 1) * cell, cell);
+                    pairs++;
+                    float d = Math.abs(a - e);
+                    if (d > 16f) {
+                        alt++;
+                        contrast += Math.min(d / 80f, 1.5f);
                     }
                 }
             }
         }
 
-        if (totalPairs == 0) return 0f;
-        float altRatio = (float) alternatingPairs / (float) totalPairs;
-        float avgContrast = contrastSum / (float) totalPairs;
-        return altRatio * 0.7f + Math.min(avgContrast, 1f) * 0.3f;
+        if (pairs == 0) return 0f;
+        return ((float) alt / (float) pairs) * 0.72f + Math.min(contrast / (float) pairs, 1f) * 0.28f;
     }
 
-    private float sampleCellLuminance(Bitmap bmp, float x0, float y0, float cell) {
-        float[] offsets = {0.22f, 0.78f};
-        float sum = 0f;
-        int count = 0;
-        for (float oy : offsets) {
-            for (float ox : offsets) {
-                int px = clamp((int) (x0 + cell * ox), 0, bmp.getWidth() - 1);
-                int py = clamp((int) (y0 + cell * oy), 0, bmp.getHeight() - 1);
-                int color = bmp.getPixel(px, py);
-                float lum = 0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color);
-                sum += lum;
-                count++;
-            }
-        }
-        return count > 0 ? sum / count : 0f;
+    private float lumCenter(Bitmap bmp, float x0, float y0, float cell) {
+        int px = clamp((int) (x0 + cell * 0.5f), 0, bmp.getWidth() - 1);
+        int py = clamp((int) (y0 + cell * 0.5f), 0, bmp.getHeight() - 1);
+        int color = bmp.getPixel(px, py);
+        return 0.299f * Color.red(color) + 0.587f * Color.green(color) + 0.114f * Color.blue(color);
     }
 
     private int clamp(int val, int min, int max) {

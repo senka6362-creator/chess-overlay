@@ -46,11 +46,21 @@ public class BrilliantEngine {
         }
     }
 
+    private String lastGridKey = "";
+    private Analysis lastAnalysis = null;
+
     public Analysis analyzeFrame(Bitmap frame, RectF boardRect) {
         char[][] grid = extractOccupancyGrid(frame, boardRect);
+        String key = gridSignature(grid);
+        if (key.equals(lastGridKey) && lastAnalysis != null) {
+            return lastAnalysis;
+        }
+
         List<MoveHint> candidates = generateCandidateMoves(grid);
         if (candidates.isEmpty()) {
-            return new Analysis(null, null, null);
+            lastGridKey = key;
+            lastAnalysis = new Analysis(null, null, null);
+            return lastAnalysis;
         }
 
         List<MoveHint> scored = new ArrayList<>();
@@ -83,7 +93,19 @@ public class BrilliantEngine {
             }
         }
 
-        return new Analysis(brilliant, attack, defense);
+        lastGridKey = key;
+        lastAnalysis = new Analysis(brilliant, attack, defense);
+        return lastAnalysis;
+    }
+
+    private String gridSignature(char[][] grid) {
+        StringBuilder sb = new StringBuilder(64);
+        for (int r = 0; r < 8; r++) {
+            for (int c = 0; c < 8; c++) {
+                sb.append(grid[r][c]);
+            }
+        }
+        return sb.toString();
     }
 
     private char[][] extractOccupancyGrid(Bitmap bmp, RectF rect) {
@@ -96,14 +118,14 @@ public class BrilliantEngine {
                 grid[r][c] = '.';
                 int cx = clamp((int) (rect.left + (c + 0.5f) * cellW), 0, bmp.getWidth() - 1);
                 int cy = clamp((int) (rect.top + (r + 0.5f) * cellH), 0, bmp.getHeight() - 1);
-                int ex = clamp((int) (rect.left + (c + 0.15f) * cellW), 0, bmp.getWidth() - 1);
-                int ey = clamp((int) (rect.top + (r + 0.15f) * cellH), 0, bmp.getHeight() - 1);
+                int ex = clamp((int) (rect.left + (c + 0.16f) * cellW), 0, bmp.getWidth() - 1);
+                int ey = clamp((int) (rect.top + (r + 0.16f) * cellH), 0, bmp.getHeight() - 1);
 
                 float centerLum = luminance(bmp.getPixel(cx, cy));
                 float edgeLum = luminance(bmp.getPixel(ex, ey));
                 float diff = Math.abs(centerLum - edgeLum);
 
-                if (diff > 24f) {
+                if (diff > 22f) {
                     grid[r][c] = centerLum > edgeLum ? 'W' : 'B';
                 }
             }

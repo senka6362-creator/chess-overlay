@@ -24,6 +24,7 @@ import android.os.Looper;
 import android.util.DisplayMetrics;
 import android.view.WindowManager;
 import java.nio.ByteBuffer;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 public class OverlayService extends Service {
 
@@ -50,6 +51,7 @@ public class OverlayService extends Service {
 
     private volatile boolean running = false;
     private boolean projectionInitialized = false;
+    private final AtomicBoolean frameBusy = new AtomicBoolean(false);
 
     private final MediaProjection.Callback projectionCallback = new MediaProjection.Callback() {
         @Override
@@ -73,33 +75,39 @@ public class OverlayService extends Service {
         public void run() {
             if (!running) return;
 
-            Bitmap frame = captureLatestBitmap();
-            if (frame != null) {
+            if (frameBusy.compareAndSet(false, true)) {
                 try {
-                    final BoardDetector.Result det = detector.detectBoard(frame);
-                    if (det.justDetected) {
-                        AppPrefs.playBoardFoundSound(OverlayService.this);
-                    }
-
-                    final BrilliantEngine.Analysis analysis = (det.found && det.boardRect != null)
-                        ? engine.analyzeFrame(frame, det.boardRect)
-                        : null;
-
-                    mainHandler.post(new Runnable() {
-                        @Override
-                        public void run() {
-                            if (overlayView != null && overlayView.isAttachedToWindow()) {
-                                overlayView.updateState(det.boardRect, analysis, det.justDetected);
+                    Bitmap frame = captureLatestBitmap();
+                    if (frame != null) {
+                        try {
+                            final BoardDetector.Result det = detector.detectBoard(frame);
+                            if (det.justDetected) {
+                                AppPrefs.playBoardFoundSound(OverlayService.this);
                             }
+
+                            final BrilliantEngine.Analysis analysis = (det.found && det.boardRect != null)
+                                ? engine.analyzeFrame(frame, det.boardRect)
+                                : null;
+
+                            mainHandler.post(new Runnable() {
+                                @Override
+                                public void run() {
+                                    if (overlayView != null && overlayView.isAttachedToWindow()) {
+                                        overlayView.updateState(det.boardRect, analysis, det.justDetected);
+                                    }
+                                }
+                            });
+                        } finally {
+                            frame.recycle();
                         }
-                    });
+                    }
                 } finally {
-                    frame.recycle();
+                    frameBusy.set(false);
                 }
             }
 
             if (running && workerHandler != null) {
-                workerHandler.postDelayed(this, 450L);
+                workerHandler.postDelayed(this, 160L);
             }
         }
     };
@@ -237,17 +245,25 @@ public class OverlayService extends Service {
         ImageReader reader = this.imageReader;
         if (reader == null) return null;
 
-        Image image = reader.acquireLatestImage();
-        if (image == null) return null;
-
+        Image latest = null;
         try {
-            Image.Plane[] planes = image.getPlanes();
+            while (true) {
+                Image next = reader.acquireLatestImage();
+                if (next == null) break;
+                if (latest != null) {
+                    latest.close();
+                }
+                latest = next;
+            }
+            if (latest == null) return null;
+
+            Image.Plane[] planes = latest.getPlanes();
             if (planes.length == 0) return null;
             Image.Plane plane = planes[0];
             ByteBuffer buffer = plane.getBuffer();
 
-            int width = image.getWidth();
-            int height = image.getHeight();
+            int width = latest.getWidth();
+            int height = latest.getHeight();
             int pixelStride = plane.getPixelStride();
             int rowStride = plane.getRowStride();
             int rowPadding = rowStride - pixelStride * width;
@@ -269,7 +285,9 @@ public class OverlayService extends Service {
         } catch (Throwable ignored) {
             return null;
         } finally {
-            image.close();
+            if (latest != null) {
+                try { latest.close(); } catch (Throwable ignored) {}
+            }
         }
     }
 
