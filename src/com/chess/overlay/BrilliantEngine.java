@@ -56,7 +56,7 @@ public class BrilliantEngine {
             return lastAnalysis;
         }
 
-        List<MoveHint> candidates = generateCandidateMoves(grid);
+        List<MoveHint> candidates = generateRealisticMoves(grid);
         if (candidates.isEmpty()) {
             lastGridKey = key;
             lastAnalysis = new Analysis(null, null, null);
@@ -65,7 +65,7 @@ public class BrilliantEngine {
 
         List<MoveHint> scored = new ArrayList<>();
         for (MoveHint mv : candidates) {
-            scored.add(new MoveHint(mv.from, mv.to, "CANDIDATE", scoreMove(grid, mv)));
+            scored.add(new MoveHint(mv.from, mv.to, "BEST", scoreMove(grid, mv)));
         }
 
         Collections.sort(scored, new Comparator<MoveHint>() {
@@ -76,25 +76,10 @@ public class BrilliantEngine {
         });
 
         MoveHint best = scored.get(0);
-        MoveHint brilliant = new MoveHint(best.from, best.to, "BRILLIANT", best.score);
-        MoveHint attack = new MoveHint(best.from, best.to, "ATTACK", best.score);
-        MoveHint defense = new MoveHint(best.from, best.to, "DEFENSE", best.score);
-
-        for (MoveHint mv : scored) {
-            if (mv.to.r <= 3) {
-                attack = new MoveHint(mv.from, mv.to, "ATTACK", mv.score);
-                break;
-            }
-        }
-        for (MoveHint mv : scored) {
-            if (mv.to.r >= 4 && !(mv.from.r == best.from.r && mv.from.c == best.from.c && mv.to.r == best.to.r && mv.to.c == best.to.c)) {
-                defense = new MoveHint(mv.from, mv.to, "DEFENSE", mv.score);
-                break;
-            }
-        }
+        MoveHint brilliant = new MoveHint(best.from, best.to, "BEST", best.score);
 
         lastGridKey = key;
-        lastAnalysis = new Analysis(brilliant, attack, defense);
+        lastAnalysis = new Analysis(brilliant, null, null);
         return lastAnalysis;
     }
 
@@ -110,107 +95,69 @@ public class BrilliantEngine {
 
     private char[][] extractOccupancyGrid(Bitmap bmp, RectF rect) {
         char[][] grid = new char[8][8];
-        float[][] centerLum = new float[8][8];
-        float[][] borderLum = new float[8][8];
-
         float cellW = rect.width() / 8f;
         float cellH = rect.height() / 8f;
-
-        float evenBgSum = 0f;
-        int evenBgCount = 0;
-        float oddBgSum = 0f;
-        int oddBgCount = 0;
-
-        for (int r = 0; r < 8; r++) {
-            for (int c = 0; c < 8; c++) {
-                float x0 = rect.left + c * cellW;
-                float y0 = rect.top + r * cellH;
-
-                float cLum = sampleBoxLum(bmp, x0 + cellW * 0.36f, y0 + cellH * 0.36f, cellW * 0.28f, cellH * 0.28f);
-                float b1 = sampleLum(bmp, x0 + cellW * 0.12f, y0 + cellH * 0.12f);
-                float b2 = sampleLum(bmp, x0 + cellW * 0.88f, y0 + cellH * 0.12f);
-                float b3 = sampleLum(bmp, x0 + cellW * 0.12f, y0 + cellH * 0.88f);
-                float b4 = sampleLum(bmp, x0 + cellW * 0.88f, y0 + cellH * 0.88f);
-                float bLum = (b1 + b2 + b3 + b4) * 0.25f;
-
-                centerLum[r][c] = cLum;
-                borderLum[r][c] = bLum;
-
-                if (((r + c) & 1) == 0) {
-                    evenBgSum += bLum;
-                    evenBgCount++;
-                } else {
-                    oddBgSum += bLum;
-                    oddBgCount++;
-                }
-            }
-        }
-
-        float evenAvg = evenBgCount > 0 ? evenBgSum / evenBgCount : 210f;
-        float oddAvg = oddBgCount > 0 ? oddBgSum / oddBgCount : 150f;
 
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
                 grid[r][c] = '.';
-                float expectedBg = (((r + c) & 1) == 0) ? evenAvg : oddAvg;
-                float diffFromSquare = Math.abs(centerLum[r][c] - borderLum[r][c]);
-                float diffFromExpected = Math.abs(centerLum[r][c] - expectedBg);
+                float x0 = rect.left + c * cellW;
+                float y0 = rect.top + r * cellH;
 
-                if (diffFromSquare > 26f && diffFromExpected > 22f) {
-                    if (centerLum[r][c] > expectedBg + 14f) {
-                        grid[r][c] = 'W';
-                    } else if (centerLum[r][c] < expectedBg - 14f) {
-                        grid[r][c] = 'B';
-                    }
+                float cornerAvg = (
+                    sampleLum(bmp, x0 + cellW * 0.10f, y0 + cellH * 0.10f) +
+                    sampleLum(bmp, x0 + cellW * 0.90f, y0 + cellH * 0.10f) +
+                    sampleLum(bmp, x0 + cellW * 0.10f, y0 + cellH * 0.90f) +
+                    sampleLum(bmp, x0 + cellW * 0.90f, y0 + cellH * 0.90f)
+                ) * 0.25f;
+
+                float midLum = sampleBoxLum(bmp, x0 + cellW * 0.32f, y0 + cellH * 0.30f, cellW * 0.36f, cellH * 0.36f);
+                float baseLum = sampleBoxLum(bmp, x0 + cellW * 0.34f, y0 + cellH * 0.66f, cellW * 0.32f, cellH * 0.22f);
+
+                float peakDelta = Math.max(Math.abs(midLum - cornerAvg), Math.abs(baseLum - cornerAvg));
+                if (peakDelta < 34f) {
+                    continue;
+                }
+
+                float strongLum = (Math.abs(midLum - cornerAvg) >= Math.abs(baseLum - cornerAvg)) ? midLum : baseLum;
+                if (strongLum > cornerAvg + 20f) {
+                    grid[r][c] = 'W';
+                } else if (strongLum < cornerAvg - 20f) {
+                    grid[r][c] = 'B';
                 }
             }
         }
         return grid;
     }
 
-    private List<MoveHint> generateCandidateMoves(char[][] grid) {
+    private List<MoveHint> generateRealisticMoves(char[][] grid) {
         List<MoveHint> moves = new ArrayList<>();
-        int[] pawnSteps = {-1, -2};
-        int[] pawnCaps = {-1, 1};
         int[][] knightJumps = {
             {-2, -1}, {-2, 1}, {-1, -2}, {-1, 2},
             {1, -2}, {1, 2}, {2, -1}, {2, 1}
         };
-        int[][] kingSteps = {
-            {-1, -1}, {-1, 0}, {-1, 1},
-            {0, -1},           {0, 1},
-            {1, -1},  {1, 0},  {1, 1}
-        };
-        int[][] orthDirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
         int[][] diagDirs = {{-1, -1}, {-1, 1}, {1, -1}, {1, 1}};
+        int[][] orthDirs = {{-1, 0}, {1, 0}, {0, -1}, {0, 1}};
 
         for (int r = 0; r < 8; r++) {
             for (int c = 0; c < 8; c++) {
                 if (grid[r][c] != 'W') continue;
 
-                if (r == 6) {
-                    for (int step : pawnSteps) {
-                        int nr = r + step;
-                        if (nr >= 0 && grid[nr][c] == '.') {
-                            if (step == -2 && grid[r - 1][c] != '.') continue;
-                            moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, c), "CANDIDATE", 0));
-                        }
-                    }
-                } else if (r > 0) {
-                    if (grid[r - 1][c] == '.') {
-                        moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, c), "CANDIDATE", 0));
+                // Пешка снизу вверх
+                if (r > 0 && grid[r - 1][c] == '.') {
+                    moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, c), "CANDIDATE", 0));
+                    if (r == 6 && grid[r - 2][c] == '.') {
+                        moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 2, c), "CANDIDATE", 0));
                     }
                 }
-
-                if (r > 0) {
-                    for (int dc : pawnCaps) {
-                        int nc = c + dc;
-                        if (nc >= 0 && nc < 8 && grid[r - 1][nc] == 'B') {
-                            moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, nc), "CANDIDATE", 0));
-                        }
-                    }
+                if (r > 0 && c > 0 && grid[r - 1][c - 1] == 'B') {
+                    moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, c - 1), "CANDIDATE", 0));
+                }
+                if (r > 0 && c < 7 && grid[r - 1][c + 1] == 'B') {
+                    moves.add(new MoveHint(new CellPos(r, c), new CellPos(r - 1, c + 1), "CANDIDATE", 0));
                 }
 
+                // Конь
                 for (int[] j : knightJumps) {
                     int nr = r + j[0];
                     int nc = c + j[1];
@@ -219,26 +166,20 @@ public class BrilliantEngine {
                     }
                 }
 
-                for (int[] s : kingSteps) {
-                    int nr = r + s[0];
-                    int nc = c + s[1];
-                    if (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && grid[nr][nc] != 'W') {
-                        moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, nc), "CANDIDATE", 0));
-                    }
-                }
-
-                addRayMoves(grid, moves, r, c, orthDirs);
-                addRayMoves(grid, moves, r, c, diagDirs);
+                // Для дальних фигур берем только первый шаг или взятие, чтобы не рисовать линии через всю доску впустую
+                addShortOrCaptureRays(grid, moves, r, c, diagDirs);
+                addShortOrCaptureRays(grid, moves, r, c, orthDirs);
             }
         }
         return moves;
     }
 
-    private void addRayMoves(char[][] grid, List<MoveHint> moves, int r, int c, int[][] dirs) {
+    private void addShortOrCaptureRays(char[][] grid, List<MoveHint> moves, int r, int c, int[][] dirs) {
         for (int[] d : dirs) {
             int nr = r + d[0];
             int nc = c + d[1];
-            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8) {
+            int steps = 0;
+            while (nr >= 0 && nr < 8 && nc >= 0 && nc < 8 && steps < 2) {
                 char target = grid[nr][nc];
                 if (target == '.') {
                     moves.add(new MoveHint(new CellPos(r, c), new CellPos(nr, nc), "CANDIDATE", 0));
@@ -250,6 +191,7 @@ public class BrilliantEngine {
                 }
                 nr += d[0];
                 nc += d[1];
+                steps++;
             }
         }
     }
@@ -257,14 +199,14 @@ public class BrilliantEngine {
     private int scoreMove(char[][] grid, MoveHint mv) {
         int score = 0;
         if (grid[mv.to.r][mv.to.c] == 'B') {
-            score += 260;
+            score += 300;
         }
         if (mv.from.r == 6 && mv.to.r == 4 && (mv.to.c == 3 || mv.to.c == 4)) {
-            score += 90;
+            score += 120;
         }
         double centerDist = Math.abs(mv.to.r - 3.5) + Math.abs(mv.to.c - 3.5);
-        score += (int) ((7.0 - centerDist) * 20);
-        score += (7 - mv.to.r) * 10;
+        score += (int) ((7.0 - centerDist) * 22);
+        score += (7 - mv.to.r) * 14;
         return score;
     }
 

@@ -12,7 +12,6 @@ public class OverlayCanvasView extends View {
 
     private RectF boardRect;
     private BrilliantEngine.Analysis analysis;
-    private boolean pulseBoard = false;
 
     private final Paint boardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bannerBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
@@ -22,20 +21,19 @@ public class OverlayCanvasView extends View {
         super(context);
 
         boardPaint.setStyle(Paint.Style.STROKE);
-        boardPaint.setStrokeWidth(4f);
-        boardPaint.setColor(Color.argb(180, 0, 230, 118));
+        boardPaint.setStrokeWidth(3f);
+        boardPaint.setColor(Color.argb(120, 0, 230, 118));
 
         bannerBgPaint.setStyle(Paint.Style.FILL);
-        bannerBgPaint.setColor(Color.argb(215, 16, 18, 22));
+        bannerBgPaint.setColor(Color.argb(210, 16, 18, 22));
 
         bannerTextPaint.setColor(Color.WHITE);
-        bannerTextPaint.setTextSize(34f);
+        bannerTextPaint.setTextSize(32f);
     }
 
     public void updateState(RectF rect, BrilliantEngine.Analysis newAnalysis, boolean justDetected) {
         this.boardRect = (rect != null) ? new RectF(rect) : null;
         this.analysis = newAnalysis;
-        this.pulseBoard = justDetected;
         invalidate();
     }
 
@@ -46,25 +44,14 @@ public class OverlayCanvasView extends View {
             return;
         }
 
-        if (pulseBoard) {
-            boardPaint.setColor(Color.argb(245, 255, 214, 0));
-        } else {
-            boardPaint.setColor(Color.argb(150, 0, 230, 118));
-        }
         canvas.drawRect(boardRect, boardPaint);
 
-        if (analysis == null) return;
+        if (analysis == null || analysis.brilliantMove == null) {
+            return;
+        }
 
-        if (analysis.defenseMove != null) {
-            drawMoveArrow(canvas, boardRect, analysis.defenseMove, Color.argb(195, 64, 156, 255), 10f);
-        }
-        if (analysis.attackMove != null) {
-            drawMoveArrow(canvas, boardRect, analysis.attackMove, Color.argb(215, 255, 82, 82), 12f);
-        }
-        if (analysis.brilliantMove != null) {
-            drawMoveArrow(canvas, boardRect, analysis.brilliantMove, Color.argb(240, 0, 230, 118), 15f);
-            drawTopBanner(canvas, boardRect, analysis.brilliantMove);
-        }
+        drawMoveArrow(canvas, boardRect, analysis.brilliantMove, Color.argb(235, 0, 230, 118), 14f);
+        drawTopBanner(canvas, boardRect, analysis.brilliantMove);
     }
 
     private void drawMoveArrow(Canvas canvas, RectF rect, BrilliantEngine.MoveHint mv, int color, float strokeWidth) {
@@ -84,7 +71,7 @@ public class OverlayCanvasView extends View {
         float len = (float) Math.hypot(dx, dy);
         if (len < 4f) return;
 
-        float headLen = Math.min(cellW * 0.42f, len * 0.45f);
+        float headLen = Math.min(cellW * 0.44f, len * 0.45f);
         float ux = dx / len;
         float uy = dy / len;
 
@@ -100,7 +87,7 @@ public class OverlayCanvasView extends View {
 
         float perpX = -uy;
         float perpY = ux;
-        float halfBase = headLen * 0.52f;
+        float halfBase = headLen * 0.54f;
 
         Path head = new Path();
         head.moveTo(endX, endY);
@@ -117,11 +104,11 @@ public class OverlayCanvasView extends View {
     private void drawTopBanner(Canvas canvas, RectF rect, BrilliantEngine.MoveHint best) {
         String text = best.tag + ": " + toSquare(best.from) + " -> " + toSquare(best.to);
         float left = rect.left;
-        float top = Math.max(16f, rect.top - 58f);
+        float top = Math.max(16f, rect.top - 56f);
         float width = Math.min(rect.width(), bannerTextPaint.measureText(text) + 32f);
-        RectF bg = new RectF(left, top, left + width, top + 48f);
+        RectF bg = new RectF(left, top, left + width, top + 46f);
         canvas.drawRoundRect(bg, 12f, 12f, bannerBgPaint);
-        canvas.drawText(text, left + 16f, top + 34f, bannerTextPaint);
+        canvas.drawText(text, left + 16f, top + 32f, bannerTextPaint);
     }
 
     private String toSquare(BrilliantEngine.CellPos pos) {
