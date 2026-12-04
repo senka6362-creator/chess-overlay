@@ -12,116 +12,121 @@ public class OverlayCanvasView extends View {
 
     private RectF boardRect;
     private BrilliantEngine.Analysis analysis;
-    private boolean showDetectedBanner = false;
-    private long bannerHideAtMs = 0L;
+    private boolean pulseBoard = false;
 
-    private final Paint bannerPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint boardPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
     private final Paint bannerBgPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint arrowPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
-    private final Paint headPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+    private final Paint bannerTextPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
 
     public OverlayCanvasView(Context context) {
         super(context);
-        bannerPaint.setColor(Color.WHITE);
-        bannerPaint.setTextSize(42f);
-        bannerPaint.setFakeBoldText(true);
 
-        bannerBgPaint.setColor(Color.argb(210, 20, 24, 32));
+        boardPaint.setStyle(Paint.Style.STROKE);
+        boardPaint.setStrokeWidth(4f);
+        boardPaint.setColor(Color.argb(180, 0, 230, 118));
 
-        arrowPaint.setStyle(Paint.Style.STROKE);
-        arrowPaint.setStrokeWidth(10f);
-        arrowPaint.setStrokeCap(Paint.Cap.ROUND);
+        bannerBgPaint.setStyle(Paint.Style.FILL);
+        bannerBgPaint.setColor(Color.argb(215, 16, 18, 22));
 
-        headPaint.setStyle(Paint.Style.FILL);
+        bannerTextPaint.setColor(Color.WHITE);
+        bannerTextPaint.setTextSize(34f);
     }
 
     public void updateState(RectF rect, BrilliantEngine.Analysis newAnalysis, boolean justDetected) {
-        this.boardRect = rect;
+        this.boardRect = (rect != null) ? new RectF(rect) : null;
         this.analysis = newAnalysis;
-        if (justDetected) {
-            showDetectedBanner = true;
-            bannerHideAtMs = System.currentTimeMillis() + 1200L;
-        }
-        if (showDetectedBanner && System.currentTimeMillis() >= bannerHideAtMs) {
-            showDetectedBanner = false;
-        }
-        postInvalidateOnAnimation();
+        this.pulseBoard = justDetected;
+        invalidate();
     }
 
     @Override
     protected void onDraw(Canvas canvas) {
         super.onDraw(canvas);
-
-        if (showDetectedBanner) {
-            if (System.currentTimeMillis() >= bannerHideAtMs) {
-        showDetectedBanner = false;
-            } else {
-                String text = "Доска увидена";
-                float textW = bannerPaint.measureText(text);
-                float left = (getWidth() - textW) / 2f - 28f;
-                float top = 90f;
-                canvas.drawRoundRect(
-                    left,
-                    top,
-                    left + textW + 56f,
-                    top + 74f,
-                    18f,
-                    18f,
-                    bannerBgPaint
-                );
-                canvas.drawText(text, left + 28f, top + 50f, bannerPaint);
-                postInvalidateDelayed(100);
-            }
+        if (boardRect == null || boardRect.width() <= 0 || boardRect.height() <= 0) {
+            return;
         }
 
-        if (boardRect == null || analysis == null) return;
+        if (pulseBoard) {
+            boardPaint.setColor(Color.argb(245, 255, 214, 0));
+        } else {
+            boardPaint.setColor(Color.argb(150, 0, 230, 118));
+        }
+        canvas.drawRect(boardRect, boardPaint);
 
-        int atkColor = Color.parseColor(AppPrefs.getAtkColor(getContext()));
-        int defColor = Color.parseColor(AppPrefs.getDefColor(getContext()));
-        int brillColor = Color.parseColor(AppPrefs.getBrillColor(getContext()));
+        if (analysis == null) return;
 
-        if (analysis.attackMove != null) drawSimpleArrow(canvas, boardRect, analysis.attackMove, atkColor);
-        if (analysis.defenseMove != null) drawSimpleArrow(canvas, boardRect, analysis.defenseMove, defColor);
-        if (analysis.brilliantMove != null) drawSimpleArrow(canvas, boardRect, analysis.brilliantMove, brillColor);
+        if (analysis.defenseMove != null) {
+            drawMoveArrow(canvas, boardRect, analysis.defenseMove, Color.argb(195, 64, 156, 255), 10f);
+        }
+        if (analysis.attackMove != null) {
+            drawMoveArrow(canvas, boardRect, analysis.attackMove, Color.argb(215, 255, 82, 82), 12f);
+        }
+        if (analysis.brilliantMove != null) {
+            drawMoveArrow(canvas, boardRect, analysis.brilliantMove, Color.argb(240, 0, 230, 118), 15f);
+            drawTopBanner(canvas, boardRect, analysis.brilliantMove);
+        }
     }
 
-    private void drawSimpleArrow(Canvas canvas, RectF rect, BrilliantEngine.MoveHint mv, int colorInt) {
+    private void drawMoveArrow(Canvas canvas, RectF rect, BrilliantEngine.MoveHint mv, int color, float strokeWidth) {
+        if (mv == null || mv.from == null || mv.to == null) return;
+        if (mv.from.r == mv.to.r && mv.from.c == mv.to.c) return;
+
         float cellW = rect.width() / 8f;
         float cellH = rect.height() / 8f;
 
-        float x1 = rect.left + (mv.from.c + 0.5f) * cellW;
-        float y1 = rect.top + (mv.from.r + 0.5f) * cellH;
-        float x2 = rect.left + (mv.to.c + 0.5f) * cellW;
-        float y2 = rect.top + (mv.to.r + 0.5f) * cellH;
+        float startX = rect.left + (mv.from.c + 0.5f) * cellW;
+        float startY = rect.top + (mv.from.r + 0.5f) * cellH;
+        float endX = rect.left + (mv.to.c + 0.5f) * cellW;
+        float endY = rect.top + (mv.to.r + 0.5f) * cellH;
 
-        float len = Math.max(1f, (float) Math.hypot(x2 - x1, y2 - y1));
-        float ux = (x2 - x1) / len;
-        float uy = (y2 - y1) / len;
+        float dx = endX - startX;
+        float dy = endY - startY;
+        float len = (float) Math.hypot(dx, dy);
+        if (len < 4f) return;
 
-        float sx = x1 + ux * (cellW * 0.22f);
-        float sy = y1 + uy * (cellH * 0.22f);
-        float ex = x2 - ux * (cellW * 0.22f);
-        float ey = y2 - uy * (cellH * 0.22f);
+        float headLen = Math.min(cellW * 0.42f, len * 0.45f);
+        float ux = dx / len;
+        float uy = dy / len;
 
-        arrowPaint.setColor(colorInt);
-        headPaint.setColor(colorInt);
+        float lineEndX = endX - ux * (headLen * 0.65f);
+        float lineEndY = endY - uy * (headLen * 0.65f);
 
-        canvas.drawLine(sx, sy, ex, ey, arrowPaint);
+        Paint linePaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        linePaint.setStyle(Paint.Style.STROKE);
+        linePaint.setStrokeCap(Paint.Cap.ROUND);
+        linePaint.setStrokeWidth(strokeWidth);
+        linePaint.setColor(color);
+        canvas.drawLine(startX, startY, lineEndX, lineEndY, linePaint);
 
-        double angle = Math.atan2(ey - sy, ex - sx);
-        float headLen = Math.min(cellW, cellH) * 0.32f;
-        double spread = Math.PI / 6.0;
+        float perpX = -uy;
+        float perpY = ux;
+        float halfBase = headLen * 0.52f;
 
-        float xL = (float) (ex - headLen * Math.cos(angle - spread));
-        float yL = (float) (ey - headLen * Math.sin(angle - spread));
-        float xR = (float) (ex - headLen * Math.cos(angle + spread));
-        float yR = (float) (ey - headLen * Math.sin(angle + spread));
+        Path head = new Path();
+        head.moveTo(endX, endY);
+        head.lineTo(lineEndX + perpX * halfBase, lineEndY + perpY * halfBase);
+        head.lineTo(lineEndX - perpX * halfBase, lineEndY - perpY * halfBase);
+        head.close();
 
-        Path headPath = new Path();
-        headPath.moveTo(ex, ey);
-        headPath.lineTo(xL, yL);
-        headPath.lineTo(xR, yR);
-        headPath.close();
-        canvas.drawPath(headPath, headPaint);
+        Paint headPaint = new Paint(Paint.ANTI_ALIAS_FLAG);
+        headPaint.setStyle(Paint.Style.FILL);
+        headPaint.setColor(color);
+        canvas.drawPath(head, headPaint);
+    }
+
+    private void drawTopBanner(Canvas canvas, RectF rect, BrilliantEngine.MoveHint best) {
+        String text = best.tag + ": " + toSquare(best.from) + " -> " + toSquare(best.to);
+        float left = rect.left;
+        float top = Math.max(16f, rect.top - 58f);
+        float width = Math.min(rect.width(), bannerTextPaint.measureText(text) + 32f);
+        RectF bg = new RectF(left, top, left + width, top + 48f);
+        canvas.drawRoundRect(bg, 12f, 12f, bannerBgPaint);
+        canvas.drawText(text, left + 16f, top + 34f, bannerTextPaint);
+    }
+
+    private String toSquare(BrilliantEngine.CellPos pos) {
+        char file = (char) ('a' + Math.max(0, Math.min(7, pos.c)));
+        int rank = 8 - Math.max(0, Math.min(7, pos.r));
+        return "" + file + rank;
     }
 }
