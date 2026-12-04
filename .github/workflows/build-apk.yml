@@ -53,8 +53,10 @@ jobs:
             $(find src build/gen -name "*.java")
 
           "$BUILD_TOOLS/d8" --output build/dex $(find build/obj -name "*.class")
-          cp build/unsigned.apk build/for-signing.apk
-          (cd build/dex && zip -q ../for-signing.apk classes.dex)
+          cp build/unsigned.apk build/packed.apk
+          (cd build/dex && zip -q ../packed.apk classes.dex)
+
+          "$BUILD_TOOLS/zipalign" -f -p 4 build/packed.apk build/aligned.apk
 
           keytool -genkeypair -v \
             -keystore build/debug.keystore \
@@ -65,11 +67,14 @@ jobs:
             -dname "CN=Android Debug,O=Android,C=US"
 
           "$BUILD_TOOLS/apksigner" sign \
+            --v1-signing-enabled true \
+            --v2-signing-enabled true \
+            --v3-signing-enabled true \
             --ks build/debug.keystore \
             --key-pass pass:android \
             --ks-pass pass:android \
             --out chess-overlay.apk \
-            build/for-signing.apk
+            build/aligned.apk
 
       - name: Upload APK artifact
         uses: actions/upload-artifact@v7
